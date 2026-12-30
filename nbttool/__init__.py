@@ -1,0 +1,1 @@
+"""Desktop schematic generation core."""
