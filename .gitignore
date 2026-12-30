@@ -1,0 +1,39 @@
+# Local project notes and reference mods
+/docs/
+/reference/
+/agent.md
+/AGENTS.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# TypeScript and packaging
+node_modules/
+*.tsbuildinfo
+/build/
+dist/
+
+# Local settings
+.env
+.env.*
+!.env.example
+Thumbs.db
+.DS_Store
+
+# Local verification, fixtures and reference-data tooling
+/tests/
+/requirements-test.txt
+/nbttool/sample.py
+/scripts/catalog.py
+*.nbt
+*.bundle
+*.log
+.coverage
+/coverage/
+.vscode/
+.idea/
