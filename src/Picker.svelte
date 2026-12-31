@@ -14,7 +14,7 @@
     if(!dialog.open) dialog.showModal()
   }
   function submit(){
-    const key=draft.trim().toLowerCase()
+    const key=draft.trim()==='气囊'?'aeronautics:white_envelope':draft.trim().toLowerCase()
     const found=Object.keys(names).filter(id=>id===key || names[id]===key)
     if(found.length===1) select(found[0])
     else if(found.length>1) show('*',key)

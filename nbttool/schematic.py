@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from io import BytesIO
 
 DATA_VERSION = 3955
+LIMITS = (200, 142, 200)
 Point = tuple[int, int, int]
 _ID = re.compile(r"[a-z0-9_.-]+:[a-z0-9_./-]+")
 _TOKEN = re.compile(r"[a-z0-9_]+")
@@ -47,8 +48,7 @@ def encode_schematic(size: Point, positions: Iterable[Point], block: str,
     Size is explicit to preserve empty margins. Unlisted cells stay unspecified
     rather than requesting that existing blocks be replaced with air.
     """
-    if len(size) != 3 or any(type(n) is not int or not 0 < n <= 2147483647 for n in size):
-        raise ValueError("尺寸必须为三个正整数，且在 NBT Int 范围内")
+    check_size(size)
     entry = _palette_entry(block, properties or {})
     points = set()
     for p in positions:
@@ -60,17 +60,59 @@ def encode_schematic(size: Point, positions: Iterable[Point], block: str,
     if not points:
         raise ValueError("蓝图至少需要一个方块")
 
+    ordered = sorted(points, key=lambda p: (p[1], p[0], p[2]))
+    return _encode(size, entry, len(points), ordered)
+
+
+def check_size(size):
+    if len(size) != 3 or any(type(n) is not int or not 1 <= n <= limit
+                             for n, limit in zip(size, LIMITS)):
+        raise ValueError("X、Z 为 1 至 200 格，Y 为 1 至 142 格")
+
+
+def encode_grid(size, block, properties, bits=None):
+    """A packed grid has one bit per cell in X,Y,Z order. None means solid."""
+    check_size(size)
+    w, h, length = size
+    total = w*h*length
+    if bits is not None:
+        if len(bits) != (total+7)//8 or (total%8 and bits[-1] >> (total%8)):
+            raise ValueError("方块位图长度或填充位错误")
+        count = sum(b.bit_count() for b in bits)
+        if not count:
+            raise ValueError("蓝图至少需要一个方块")
+    else:
+        count = total
+
+    def coordinates():
+        for y in range(h):
+            for x in range(w):
+                start = (x*h+y)*length
+                for z in range(length):
+                    i = start+z
+                    if bits is None or bits[i >> 3] & (1 << (i & 7)):
+                        yield x, y, z
+
+    return _encode(size, _palette_entry(block, properties or {}), count, coordinates())
+
+
+def _encode(size, entry, count, ordered):
     output = BytesIO()
-    with gzip.GzipFile(fileobj=output, mode="wb", mtime=0) as stream:
+    with gzip.GzipFile(fileobj=output, mode="wb", mtime=0, compresslevel=3) as stream:
         stream.write(b"\x0a\x00\x00")  # unnamed root compound
         stream.write(b"\x03" + _string("DataVersion") + struct.pack(">i", DATA_VERSION))
         stream.write(b"\x09" + _string("size") + _vector(size))
         stream.write(b"\x09" + _string("palette") + struct.pack(">Bi", 10, 1) + entry)
-        stream.write(b"\x09" + _string("blocks") + struct.pack(">Bi", 10, len(points)))
+        stream.write(b"\x09" + _string("blocks") + struct.pack(">Bi", 10, count))
         pos = b"\x09" + _string("pos")
         state = b"\x03" + _string("state") + struct.pack(">i", 0) + b"\x00"
-        for point in sorted(points, key=lambda p: (p[1], p[0], p[2])):
-            stream.write(pos + _vector(point) + state)
+        batch = bytearray()
+        for point in ordered:
+            batch.extend(pos + _vector(point) + state)
+            if len(batch) >= 65536:
+                stream.write(batch)
+                batch.clear()
+        stream.write(batch)
         stream.write(b"\x09" + _string("entities") + struct.pack(">Bi", 0, 0))
         stream.write(b"\x00")
     return output.getvalue()

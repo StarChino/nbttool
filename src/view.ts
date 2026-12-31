@@ -2,20 +2,48 @@
 import {color} from './catalog'
 export type Point = [number,number,number]
 export function mesh(points:Point[]){
-  const cells=new Set(points.map(p=>p.join(',')))
-  return points.map(p=>{
-    const open = [0,1,2].map(axis=>[-1,1].map(direction=>{
-      const q=[...p];q[axis]+=direction
-      return !cells.has(q.join(','))
-    }))
-    return {p,open}
-  }).filter(cell=>cell.open.some(pair=>pair[0]||pair[1]))
+  // A one-cell border keeps the six lookups valid at both ends of the bounded grid.
+  const cells=new Set<number>()
+  const index=([x,y,z]:Point)=>(x+1)*1024*1024+(y+1)*1024+z+1
+  for(const p of points)cells.add(index(p))
+  const result:{p:Point,mask:number}[]=[]
+  const offsets=[-1048576,1048576,-1024,1024,-1,1]
+  for(const p of points){
+    const id=index(p)
+    let mask=0
+    for(let i=0;i<6;i++)if(!cells.has(id+offsets[i]))mask|=1<<i
+    if(mask)result.push({p,mask})
+  }
+  return result
 }
 export type Camera = {yaw:number, pitch:number, zoom:number, x:number, y:number}
 export const home = (): Camera => ({yaw:.64, pitch:.49, zoom:1, x:0, y:0})
 type Vec = [number, number]
+type Projection={point:(x:number,y:number,z:number)=>Vec, axes:Vec[],depth:number[]}
+const views=new WeakMap<HTMLCanvasElement,Projection>()
 
-function texture(base: string,light:string) {
+export function displacement(canvas:HTMLCanvasElement,axis:number,dx:number,dy:number){
+  const [x,y]=views.get(canvas)!.axes[axis]
+  if(x*x+y*y<1)return 0
+  return Math.round((dx*x+dy*y)/(x*x+y*y))
+}
+
+export function pick(canvas:HTMLCanvasElement,points:Point[],x:number,y:number){
+  const {point,axes,depth}=views.get(canvas)!
+  let best=-Infinity,hit:Point|undefined
+  for(const p of points){
+    const [cx,cy]=point(p[0]+.5,p[1]+.5,p[2]+.5)
+    // The projected cube is the intersection of strips parallel to its three edges.
+    const inside=axes.every(([a,b])=>Math.abs((x-cx)*b-(y-cy)*a)<=
+      axes.reduce((sum,[u,v])=>sum+Math.abs(u*b-v*a),0)/2+1e-8)
+    if(!inside)continue
+    const d=depth[0]*p[0]+depth[1]*p[1]+depth[2]*p[2]
+    if(d>best){best=d;hit=p}
+  }
+  return hit
+}
+
+function texture(base: string,light:string,small:boolean) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 32
   const ctx = canvas.getContext('2d')!
@@ -25,25 +53,28 @@ function texture(base: string,light:string) {
   ctx.fillRect(0,0,32,32)
   let seed = 421
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
-  for(let i=0;i<105;i++) {
+  for(let i=0;!small&&i<105;i++) {
     ctx.fillStyle = random()>.5 ? '#c8ffd820' : '#033d4620'
     ctx.fillRect(2*Math.floor(random()*16),2*Math.floor(random()*16),2,2)
   }
-  for(const p of [0,16]){
+  for(const p of small?[]:[0,16]){
     ctx.fillStyle='#1b453952'
     ctx.fillRect(p,0,1,32); ctx.fillRect(0,p,32,1)
     ctx.fillStyle='#eeffdb55'
     ctx.fillRect(p+1,1,1,31); ctx.fillRect(1,p+1,31,1)
   }
-  ctx.strokeStyle='#153f41a8'
+  ctx.strokeStyle=small?'#143e4126':'#153f41a8'
   ctx.strokeRect(.5,.5,31,31)
   return canvas
 }
-let last='',tiles:HTMLCanvasElement[]=[]
+let last='',tiles:HTMLCanvasElement[]=[],smallTiles:HTMLCanvasElement[]=[]
 export function draw(canvas:HTMLCanvasElement, size:number[], cam:Camera, axes:boolean,
-                     block:string, surface:ReturnType<typeof mesh>|null, icon=false){
+                     block:string, surface:ReturnType<typeof mesh>|null, icon=false,
+                     selected:Point[]=[],offset:Point=[0,0,0],ghost:Point[]=[],blocked=false){
   if(last!==block){
-    tiles=['#0c27394a','#fffed745','#00000000'].map(light=>texture(color(block),light))
+    const shades=['#0c27394a','#fffed745','#00000000']
+    tiles=shades.map(light=>texture(color(block),light,false))
+    smallTiles=shades.map(light=>texture(color(block),light,true))
     last=block
   }
   const {clientWidth:w,clientHeight:h} = canvas
@@ -81,7 +112,8 @@ export function draw(canvas:HTMLCanvasElement, size:number[], cam:Camera, axes:b
     c.shadowOffsetY=12*dpr;c.fillStyle='#325b51';c.fill();c.restore()
   }
   const depth=[sin(a)*cos(b),sin(b),cos(a)*cos(b)]
-  const patterns=tiles.map(t=>c.createPattern(t,'repeat')!)
+  views.set(canvas,{point,depth,axes:u.map(([x,y])=>[x*scale,y*scale])})
+  const patterns=(scale<23?smallTiles:tiles).map(t=>c.createPattern(t,'repeat')!)
   function side(face:number,v:number[],dims:number[]){
     if(abs(depth[face])<.00001) return
     const i=(face+1)%3,j=(face+2)%3
@@ -91,7 +123,7 @@ export function draw(canvas:HTMLCanvasElement, size:number[], cam:Camera, axes:b
     c.translate(...origin)
     c.transform(u[i][0]*scale,u[i][1]*scale,u[j][0]*scale,u[j][1]*scale,0,0)
     c.scale(1/32,1/32)
-    c.imageSmoothingEnabled=false
+    c.imageSmoothingEnabled=scale<23
     c.fillStyle=patterns[face]
     c.fillRect(0,0,32*dims[i],32*dims[j])
     if(face===1 && b<0){c.fillStyle='#15363855';c.fillRect(0,0,32*dims[i],32*dims[j])}
@@ -99,18 +131,31 @@ export function draw(canvas:HTMLCanvasElement, size:number[], cam:Camera, axes:b
   }
   if(surface){
     const distance=({p}:{p:Point})=>p[0]*depth[0]+p[1]*depth[1]+p[2]*depth[2]
-    for(const {p,open} of [...surface].sort((l,r)=>distance(l)-distance(r))){
-      for(let f=0;f<3;f++) if(open[f][depth[f]>0?1:0]) side(f,[...p],[1,1,1])
+    for(const {p,mask} of [...surface].sort((l,r)=>distance(l)-distance(r))){
+      for(let f=0;f<3;f++) if(mask & (1<<(2*f+(depth[f]>0?1:0)))) side(f,[...p],[1,1,1])
     }
   }else{
     for(let f=0;f<3;f++) side(f,[0,0,0],size)
   }
+  for(const p of ghost){
+    for(let f=0;f<3;f++)side(f,[...p],[1,1,1])
+  }
+  for(const p of [...selected,...ghost]){
+    const stroke=selected.includes(p)?'#f39712':blocked?'#e33d45':'#098650'
+    for(let i=0;i<3;i++)for(let a=0;a<2;a++)for(let b=0;b<2;b++){
+      const q:Point=[...p]
+      q[(i+1)%3]+=a;q[(i+2)%3]+=b
+      const from=point(...q)
+      q[i]++
+      line(from,point(...q),stroke,2)
+    }
+  }
   if(axes){
-    const origin=point(0,0,0)
+    const origin=point(...offset)
     c.font='bold 13px Segoe UI'
     c.textAlign='center';c.textBaseline='middle'
     for(const [i,color] of ['#ce5140','#28884b','#3572ce'].entries()){
-      const length=size[i]*scale+32
+      const length=Math.max(0,size[i]-offset[i])*scale+32
       const end:Vec=[origin[0]+u[i][0]*length,origin[1]+u[i][1]*length]
       c.setLineDash([5,3]);line(origin,end,color,1.8);c.setLineDash([])
       c.beginPath();c.arc(...end,11,0,Math.PI*2);c.fillStyle=color;c.fill()

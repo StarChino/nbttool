@@ -1,9 +1,10 @@
 {
   "name": "nbttool",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "package:portable": "npm run package:win && .venv\\Scripts\\python.exe desktop/portable.py",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "build": "npm run check && vite build",
     "desktop": ".venv\\Scripts\\python.exe desktop/main.py",
@@ -17,5 +18,8 @@
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vite-plugin-singlefile": "^2.3.4"
+  },
+  "dependencies": {
+    "katex": "^0.19.6"
   }
 }

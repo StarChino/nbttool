@@ -1,4 +1,6 @@
 *{box-sizing:border-box}
+summary{cursor:pointer;color:#137961}
+pre{max-height:35vh;overflow:auto;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 .files{display:flex;gap:5px;align-items:center}
 .files button{white-space:nowrap}
 .viewport [role=status]{white-space:normal;max-width:90%;width:max-content;overflow-wrap:anywhere}
@@ -66,3 +68,16 @@ dialog:not(.picker) div{display:flex;justify-content:space-between;margin-top:20
 dialog::backdrop{background:#0b222e55}
 @media(max-height:720px){section{padding:16px 18px}.shape{margin-bottom:16px}.row,p{margin:9px 0}.tile{height:120px}h3{margin-bottom:12px}}
 @media(max-width:1050px){header{padding:0 10px}.switch button{padding:7px 9px}}
+select.shape{width:100%;margin-bottom:16px}
+.hollow,.wall{margin:12px 0;accent-color:var(--accent)}
+.wall input{width:50%}
+.warn{color:#a24d24}
+.limits{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.limits input{width:36%;padding:6px;border:1px solid var(--line);border-radius:6px}
+.closure{font-size:13px;background:#eef6f4;padding:9px;color:#12654f;border-radius:7px}
+.closure.caution{color:#8b5214;background:#fff3df}
+@media(max-width:1120px){
+  header button,header .switch button,header .primary{padding:8px}
+  header .files{gap:0}
+  header .switch svg{display:none}
+}

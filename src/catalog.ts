@@ -9,7 +9,7 @@ export const groups = Object.keys(sources).map(key=>({
 }))
 export const displayName = (id:string) => Object.hasOwn(names,id) ? names[id] : '目录外方块'
 export const matches = (id:string,term:string) =>
-  id.includes(term.trim().toLowerCase()) || displayName(id).includes(term.trim())
+  (term.trim()==='气囊' && id.endsWith('_envelope')) || id.includes(term.trim().toLowerCase()) || displayName(id).includes(term.trim())
 
 // Approximate materials only. The preview never loads or embeds game textures.
 const colors:Record<string,string> = {
